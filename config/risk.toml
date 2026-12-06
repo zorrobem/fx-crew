@@ -1,0 +1,44 @@
+# ============================================================
+#  RISK RULES - set by the account owner. DO NOT LOOSEN.
+#  Agents may not change this file. tests/test_risk_config.py
+#  fails if any limit is made riskier than the owner's rules.
+# ============================================================
+
+# Mode: "backtest" | "paper" | "demo" | "live"
+# "live" additionally requires the environment variable
+# FXCREW_ALLOW_LIVE=I_ACCEPT_REAL_MONEY_RISK and per-trade approval.
+mode = "paper"
+live_enabled = false
+live_requires_trade_approval = true
+
+starting_balance = 2000.0          # simulated account matches the real account
+account_currency = "USD"
+
+# Per-trade risk, as % of current equity
+risk_per_trade_pct = 1.0           # default
+max_risk_per_trade_pct = 1.5       # hard ceiling; orders above are rejected
+
+# Daily stop (option A): stop at 5 losing trades OR 3% daily loss, whichever first
+max_losses_per_day = 5
+max_daily_loss_pct = 3.0
+# Trading day rolls over at this UTC hour (21 = 5pm New York, forex day end)
+day_rollover_utc_hour = 21
+
+# Exposure
+max_open_positions = 2
+one_position_per_symbol = true
+
+# Every order must have a stop-loss. Take-profit optional.
+require_stop_loss = true
+# Minimum reward:risk a strategy may request
+min_reward_risk = 1.0
+
+# Only these markets may be traded
+allowed_symbols = ["XAUUSD", "EURUSD", "GBPUSD", "GBPJPY", "XTIUSD"]
+
+# News blackout: no new trades this many minutes before/after high-impact events
+news_blackout_minutes_before = 15
+news_blackout_minutes_after = 15
+
+# Kill switch: if this file exists, no new trades and the engine closes everything
+kill_switch_file = "state/KILL"
