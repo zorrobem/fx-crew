@@ -29,8 +29,8 @@ def _day_url(inst: Instrument, d: date) -> str:
     return f"{BASE_URL}/{inst.dukascopy}/{d.year}/{d.month - 1:02d}/{d.day:02d}/BID_candles_min_1.bi5"
 
 
-def _fetch(url: str, delay: float, max_tries: int = 6) -> bytes:
-    wait = max(delay, 1.0)
+def _fetch(url: str, delay: float, max_tries: int = 10) -> bytes:
+    wait = max(delay, 5.0)
     for attempt in range(max_tries):
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
         try:
@@ -46,7 +46,7 @@ def _fetch(url: str, delay: float, max_tries: int = 6) -> bytes:
                 retry_after = e.headers.get("Retry-After")
                 pause = float(retry_after) if retry_after and retry_after.isdigit() else wait
                 time.sleep(pause)
-                wait = min(wait * 2, 120)
+                wait = min(wait * 2, 300)
                 continue
             raise
         except (urllib.error.URLError, TimeoutError):
@@ -85,19 +85,29 @@ def download(inst: Instrument, start: date, end: date, delay: float = 1.5, log=p
     frames = []
     d = start
     fetched = 0
+    missing: list[date] = []
     while d <= end:
         if d.weekday() != 5:  # no trading on Saturdays
             f = cache / f"{d.isoformat()}.bi5"
             if not f.exists():
-                f.write_bytes(_fetch(_day_url(inst, d), delay))
+                try:
+                    f.write_bytes(_fetch(_day_url(inst, d), delay))
+                except RuntimeError as e:
+                    missing.append(d)
+                    log(f"  {inst.symbol}: skipped {d} ({e}); rerun download to retry")
+                    d += timedelta(days=1)
+                    continue
                 fetched += 1
                 if fetched % 50 == 0:
                     log(f"  {inst.symbol}: downloaded up to {d}")
-            frames.append(_decode(f.read_bytes(), d, inst.price_divisor))
+            if f.exists():
+                frames.append(_decode(f.read_bytes(), d, inst.price_divisor))
         d += timedelta(days=1)
     frames = [f for f in frames if not f.empty]
     df = pd.concat(frames).sort_index() if frames else pd.DataFrame()
     df = df[~df.index.duplicated()]
+    if missing:
+        log(f"  {inst.symbol}: {len(missing)} days missing - rerun download to fill them")
     M1_DIR.mkdir(parents=True, exist_ok=True)
     if not df.empty:
         df.to_pickle(M1_DIR / f"{inst.symbol}.pkl")
