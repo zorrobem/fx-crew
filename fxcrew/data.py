@@ -4,6 +4,7 @@ Downloads are throttled and back off when the server rate-limits (HTTP 429).
 """
 from __future__ import annotations
 
+import http.client
 import lzma
 import struct
 import time
@@ -49,7 +50,7 @@ def _fetch(url: str, delay: float, max_tries: int = 10) -> bytes:
                 wait = min(wait * 2, 300)
                 continue
             raise
-        except (urllib.error.URLError, TimeoutError):
+        except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException):
             time.sleep(wait)
             wait = min(wait * 2, 120)
     raise RuntimeError(f"gave up on {url} after {max_tries} tries")
