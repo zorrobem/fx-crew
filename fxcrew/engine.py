@@ -110,6 +110,11 @@ class Engine:
                              note=sig.note)
         d = self.rm.check(order, self.broker.equity(), [p.symbol for p in positions],
                           self.broker.quote_to_usd(sig.symbol), open_risk_usd=sum(p.risk_usd for p in positions))
-        self.journal.decision(now, sig.strategy, sig.symbol, sig.side, d.approved, d.reason, d.lots, d.risk_usd, sig.note)
         if d.approved:
-            self.broker.place(sig.symbol, sig.side, d.lots, sig.stop, sig.target, sig.strategy, d.risk_usd)
+            try:
+                self.broker.place(sig.symbol, sig.side, d.lots, sig.stop, sig.target, sig.strategy, d.risk_usd)
+            except Exception as e:  # broker refused / watch-only / connection problem: journal it, keep running
+                self.journal.decision(now, sig.strategy, sig.symbol, sig.side, False, f"not sent: {e}",
+                                      d.lots, d.risk_usd, sig.note)
+                return
+        self.journal.decision(now, sig.strategy, sig.symbol, sig.side, d.approved, d.reason, d.lots, d.risk_usd, sig.note)

@@ -1,6 +1,8 @@
 """fx-crew command line.
 
-  python -m fxcrew download [--years 2] [--symbols ...]
+  python -m fxcrew download [--years 2] [--symbols ...] [--source dukascopy|ctrader]
+  python -m fxcrew ctrader-check     # connect to the cTrader demo account, no trading
+  python -m fxcrew run --strategies NAME [...] [--watch-only]   # demo trading loop
   python -m fxcrew backtest [--strategies ...] [--symbols ...]
   python -m fxcrew kill "reason"     # stop everything
   python -m fxcrew unkill            # owner only
@@ -22,10 +24,44 @@ def cmd_download(a):
     inst = load_instruments()
     end = date.today() - timedelta(days=1)
     start = end - timedelta(days=int(365 * a.years))
+    if a.source == "ctrader":
+        return _download_ctrader(a.symbols, start, end)
     for s in a.symbols:
         print(f"{s}: {start} -> {end}", flush=True)
         df = download(inst[s], start, end, delay=a.delay, log=lambda m: print(m, flush=True))
         print(f"{s}: {len(df):,} one-minute bars", flush=True)
+
+
+def _download_ctrader(symbols, start, end):
+    from .broker.ctrader import CTraderBroker
+    from .data import M1_DIR
+    b = CTraderBroker(watch_only=True, subscribe=False, symbols=tuple(symbols))
+    try:
+        M1_DIR.mkdir(parents=True, exist_ok=True)
+        t0, t1 = datetime.combine(start, datetime.min.time()), datetime.combine(end + timedelta(days=1), datetime.min.time())
+        for s in symbols:
+            if s not in b.specs:
+                print(f"{s}: not available at broker, skipped", flush=True)
+                continue
+            print(f"{s}: {start} -> {end} from cTrader", flush=True)
+            df = b.history(s, t0, t1)
+            if len(df):
+                df.to_pickle(M1_DIR / f"{s}.pkl")
+            print(f"{s}: {len(df):,} one-minute bars", flush=True)
+    finally:
+        b.close()
+
+
+def cmd_ctrader_check(a):
+    from .live import check, setup_logging
+    setup_logging()
+    check()
+
+
+def cmd_run(a):
+    from .live import run, setup_logging
+    setup_logging()
+    run(a.strategies, a.watch_only, a.minutes)
 
 
 def cmd_backtest(a):
@@ -120,12 +156,17 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
     d = sub.add_parser("download"); d.add_argument("--years", type=float, default=2)
     d.add_argument("--symbols", nargs="+", default=syms); d.add_argument("--delay", type=float, default=1.5)
+    d.add_argument("--source", choices=["dukascopy", "ctrader"], default="dukascopy")
     d.set_defaults(f=cmd_download)
     b = sub.add_parser("backtest"); b.add_argument("--strategies", nargs="*")
     b.add_argument("--symbols", nargs="+", default=syms); b.set_defaults(f=cmd_backtest)
     k = sub.add_parser("kill"); k.add_argument("reason", nargs="?", default="manual"); k.set_defaults(f=cmd_kill)
     sub.add_parser("unkill").set_defaults(f=cmd_unkill)
     sub.add_parser("status").set_defaults(f=cmd_status)
+    sub.add_parser("ctrader-check").set_defaults(f=cmd_ctrader_check)
+    r = sub.add_parser("run"); r.add_argument("--strategies", nargs="+", required=True)
+    r.add_argument("--watch-only", action="store_true"); r.add_argument("--minutes", type=int)
+    r.set_defaults(f=cmd_run)
     n = sub.add_parser("news"); n.add_argument("--hours", type=int, default=48); n.set_defaults(f=cmd_news)
     a = p.parse_args(argv)
     a.f(a)

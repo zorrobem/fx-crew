@@ -55,8 +55,34 @@ python -m fxcrew status
 python -m fxcrew kill "reason"
 ```
 
+## Connecting the cTrader demo account (`fxcrew/broker/ctrader.py`)
+Demo accounts only: the connector refuses a live account, a non-USD account, the live
+endpoint, and any symbol whose contract size differs from `config/instruments.toml`.
+Orders are market orders with stop-loss and take-profit attached at the broker.
+
+1. In the Open API portal: **Credentials** gives the client id and secret; **Sandbox** with
+   scope "Account info and trading" gives an access token and refresh token. Grant the
+   demo account only.
+2. On the machine that will run the bot (never in this repo or in chat):
+   ```bash
+   mkdir -p ~/.config/fxcrew && nano ~/.config/fxcrew/ctrader.env && chmod 600 ~/.config/fxcrew/ctrader.env
+   ```
+   with the lines `CTRADER_CLIENT_ID=`, `CTRADER_CLIENT_SECRET=`, `CTRADER_ACCESS_TOKEN=`,
+   `CTRADER_REFRESH_TOKEN=`, `CTRADER_ACCOUNT_ID=` (the demo account number).
+   Refreshed tokens are saved back to that file automatically.
+3. `pip install -r requirements.txt`, then:
+   ```bash
+   python -m fxcrew ctrader-check                                  # connect and look, no trading
+   python -m fxcrew download --source ctrader --years 0.5          # price history from the broker
+   python -m fxcrew run --strategies NAME --watch-only             # decisions only, no orders
+   python -m fxcrew run --strategies NAME                          # demo trading
+   ```
+   Logs: `journal/live.log`, `journal/decisions.csv`, `journal/trades.csv`. A restart keeps
+   today's losses, so the daily stop cannot be reset by restarting.
+
 ## Status / roadmap
 - [x] Risk manager, backtester, paper broker, engine, news blackouts, agents
 - [ ] Backtest results on real data
-- [ ] cTrader Open API connection (waiting for app approval) -> demo account with $2,000
+- [x] cTrader Open API connector, tested against a simulated server
+- [ ] First real connection (`ctrader-check`), then watch-only, then demo trading with $2,000
 - [ ] 4+ weeks on demo, compared with the backtest, before any discussion of live money
