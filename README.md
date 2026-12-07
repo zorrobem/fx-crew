@@ -69,7 +69,8 @@ Orders are market orders with stop-loss and take-profit attached at the broker.
    mkdir -p ~/.config/fxcrew && nano ~/.config/fxcrew/ctrader.env && chmod 600 ~/.config/fxcrew/ctrader.env
    ```
    with the lines `CTRADER_CLIENT_ID=`, `CTRADER_CLIENT_SECRET=`, `CTRADER_ACCESS_TOKEN=`,
-   `CTRADER_REFRESH_TOKEN=`, `CTRADER_ACCOUNT_ID=` (the demo account number).
+   `CTRADER_REFRESH_TOKEN=`, `CTRADER_ACCOUNT_ID=` (the demo account number, digits only).
+   Never put the real values in this README or anywhere in the repo.
    Refreshed tokens are saved back to that file automatically.
 3. `pip install -r requirements.txt`, then:
    ```bash
