@@ -105,6 +105,7 @@ def run(strategy_names: list[str], watch_only: bool, minutes: int | None = None)
              "WATCH ONLY - no orders" if watch_only else "demo trading")
     last_news = None
     failures = 0
+    tick_times: list[float] = []
     ticks = 0
     while minutes is None or ticks < minutes:
         # wake 5 seconds after each minute so the bar that just closed is available
@@ -121,8 +122,22 @@ def run(strategy_names: list[str], watch_only: bool, minutes: int | None = None)
                     log.warning("calendar refresh failed (%s); using cached copy", e)
                 engine.rm.news_blackouts = news.Blackouts()
                 last_news = day
+            t0 = time.monotonic()
             broker.sync()
             engine.tick()
+            took = time.monotonic() - t0
+            tick_times.append(took)
+            if took > 45:
+                log.warning("tick took %.0fs - the server is too slow for 1-minute checks", took)
+            if ticks == 1:
+                log.info("first check done in %.1fs - next status line in about an hour", took)
+            if len(tick_times) >= 60:
+                pos = broker.positions()
+                log.info("alive: last hour %d checks, avg %.1fs, max %.1fs; sizing equity %.2f; open positions %d%s",
+                         len(tick_times), sum(tick_times) / len(tick_times), max(tick_times), broker.equity(),
+                         len(pos), f"; stopped for the day: {engine.rm.day.locked_reason}"
+                         if engine.rm.day.locked_reason else "")
+                tick_times.clear()
             failures = 0
         except Exception:
             failures += 1
