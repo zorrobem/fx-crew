@@ -22,6 +22,7 @@ IC Markets cTrader account. **Paper/demo only** until the owner deliberately ena
 | Stop-loss | required on every order |
 | Markets | XAUUSD, EURUSD, GBPUSD, GBPJPY, XTIUSD only |
 | News | no new trades 15 min before/after high-impact events (USD/EUR/GBP/JPY + oil inventories) |
+| Major news | US jobs report, US CPI, Fed/ECB/BoE/BoJ rate decisions: no new trades 30 min before to 60 min after; the bot's open trades on that market closed 5 min before |
 | Trading day | resets 21:00 UTC (5pm New York); all positions closed 15 min before |
 | Live trading | off; needs `live_enabled`, an env var, and per-trade owner approval |
 | Kill switch | `python -m fxcrew kill "reason"` closes everything and blocks new trades |

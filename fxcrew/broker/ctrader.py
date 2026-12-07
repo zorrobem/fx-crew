@@ -631,9 +631,13 @@ class CTraderBroker(Broker):
         self.client.request(P.CLOSE_POSITION_REQ, {"ctidTraderAccountId": self.acct, "positionId": int(pid),
                                                    "volume": meta.volume})
 
-    def close_all(self, reason: str) -> list[ClosedTrade]:
+    def close_symbol(self, symbol: str, reason: str) -> list[ClosedTrade]:
+        return self.close_all(reason, symbol)
+
+    def close_all(self, reason: str, symbol: str | None = None) -> list[ClosedTrade]:
         """Close the bot's positions (hand-opened trades are left alone)."""
-        ours = [pid for pid, m in list(self._meta.items()) if m.ours]
+        ours = [pid for pid, m in list(self._meta.items())
+                if m.ours and (symbol is None or self._pos.get(pid) and self._pos[pid].symbol == symbol)]
         for pid in ours:
             try:
                 self._close_position(pid, reason)

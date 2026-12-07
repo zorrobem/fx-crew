@@ -97,14 +97,19 @@ class PaperBroker(Broker):
         self._closed.append(ct)
         return ct
 
-    def close_all(self, reason):
+    def close_all(self, reason, symbol=None):
         out = []
         for p in list(self._open):
+            if symbol and p.symbol != symbol:
+                continue
             px = self._price(p.symbol) or p.entry
             if p.side < 0:
                 px += self.inst[p.symbol].spread
             out.append(self._close(p, px, reason))
         return out
+
+    def close_symbol(self, symbol, reason):
+        return self.close_all(reason, symbol)
 
     def poll_closed(self):
         out, self._closed = self._closed, []

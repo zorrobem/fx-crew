@@ -1,5 +1,5 @@
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -150,9 +150,44 @@ def test_news_blackouts_from_calendar():
     ev = [{"title": "Non-Farm Employment Change", "country": "USD", "impact": "High", "date": "2025-03-07T08:30:00-05:00"},
           {"title": "Crude Oil Inventories", "country": "USD", "impact": "Medium", "date": "2025-03-05T10:30:00-05:00"},
           {"title": "German Buba Speech", "country": "EUR", "impact": "Low", "date": "2025-03-07T09:00:00-05:00"}]
+    ev.append({"title": "ISM Services PMI", "country": "USD", "impact": "High", "date": "2025-03-05T10:00:00-05:00"})
     b = Blackouts(ev)
     assert "Non-Farm" in b("EURUSD", datetime(2025, 3, 7, 13, 20))   # 13:30 UTC event, 10 min before
-    assert b("EURUSD", datetime(2025, 3, 7, 13, 50)) is None          # 20 min after
+    # major release: 30 min before to 60 min after
+    assert "major" in b("EURUSD", datetime(2025, 3, 7, 13, 1))
+    assert "major" in b("EURUSD", datetime(2025, 3, 7, 14, 25))
+    assert b("EURUSD", datetime(2025, 3, 7, 14, 35)) is None
+    assert b("EURUSD", datetime(2025, 3, 7, 12, 55)) is None
+    # ordinary high-impact: 15 / 15
+    assert "ISM" in b("EURUSD", datetime(2025, 3, 5, 14, 50))
+    assert b("EURUSD", datetime(2025, 3, 5, 15, 20)) is None
+    # open trades are closed in the 5 minutes before a major release only
+    assert "Non-Farm" in b.major_soon("XAUUSD", datetime(2025, 3, 7, 13, 26))
+    assert b.major_soon("XAUUSD", datetime(2025, 3, 7, 13, 20)) is None
+    assert b.major_soon("GBPJPY", datetime(2025, 3, 7, 13, 26)) is None
+    assert b.major_soon("EURUSD", datetime(2025, 3, 5, 14, 58)) is None   # ISM is not major
     assert b("GBPJPY", datetime(2025, 3, 7, 13, 30)) is None          # USD news doesn't block GBPJPY
     assert "Crude" in b("XTIUSD", datetime(2025, 3, 5, 15, 35))       # medium but oil-specific
     assert b("EURUSD", datetime(2025, 3, 5, 15, 35)) is None
+
+
+def test_engine_closes_trades_before_major_news(tmp_path):
+    from dataclasses import replace as _replace
+    from fxcrew.broker.paper import PaperBroker
+    from fxcrew.engine import Engine, Journal
+    from fxcrew.news import Blackouts
+    from test_backtest_smoke import synthetic
+    data = {"EURUSD": synthetic(1.08, 0.00005, days=3, seed=1)}
+    start = data["EURUSD"].index[0] + timedelta(hours=30)
+    broker = PaperBroker(data, start)
+    cfg = _replace(load_risk(), kill_switch_file=str(tmp_path / "KILL"))
+    release = start + timedelta(minutes=4)
+    ev = [{"title": "Non-Farm Employment Change", "country": "USD", "impact": "High",
+           "date": release.isoformat() + "+00:00"}]
+    eng = Engine(broker, [], cfg=cfg, news=Blackouts(ev), journal=Journal(tmp_path / "j"))
+    px = broker._price("EURUSD")
+    broker.place("EURUSD", 1, 0.1, px - 0.01, px + 0.02, "t", 10)
+    broker.advance(1)
+    eng.tick()
+    assert broker.positions() == []
+    assert "major news" in (tmp_path / "j" / "trades.csv").read_text()

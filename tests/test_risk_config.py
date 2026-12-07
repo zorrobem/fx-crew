@@ -15,3 +15,5 @@ def test_owner_risk_rules_unchanged_or_stricter():
     assert set(cfg.allowed_symbols) <= {"XAUUSD", "EURUSD", "GBPUSD", "GBPJPY", "XTIUSD"}
     assert cfg.max_open_positions <= 2
     assert cfg.news_blackout_minutes_before >= 15 and cfg.news_blackout_minutes_after >= 15
+    assert cfg.major_news_minutes_before >= 30 and cfg.major_news_minutes_after >= 60
+    assert cfg.close_before_major_news_minutes >= 5

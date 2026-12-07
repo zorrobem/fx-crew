@@ -91,6 +91,15 @@ class Engine:
                 self.journal.closed(ct)
             return
 
+        major_soon = getattr(self.rm.news_blackouts, "major_soon", None)
+        if major_soon:
+            for sym in {p.symbol for p in self.broker.positions()}:
+                event = major_soon(sym, now)
+                if event:
+                    for ct in self.broker.close_symbol(sym, f"major news: {event}"):
+                        self.rm.record_closed_trade(ct.pnl_usd, ct.closed, self.broker.equity())
+                        self.journal.closed(ct)
+
         for strat in self.strategies:
             for sym in strat.symbols:
                 m1 = self.broker.m1_bars(sym, self.lookback)

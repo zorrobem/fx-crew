@@ -39,6 +39,12 @@ allowed_symbols = ["XAUUSD", "EURUSD", "GBPUSD", "GBPJPY", "XTIUSD"]
 # News blackout: no new trades this many minutes before/after high-impact events
 news_blackout_minutes_before = 15
 news_blackout_minutes_after = 15
+# Major releases (US jobs report, US inflation, Fed / ECB / BoE / BoJ rate decisions) - owner
+# approved 2026-12-07: no new trades 30 min before to 60 min after, and the bot's open trades
+# on an affected market are closed 5 minutes before the release.
+major_news_minutes_before = 30
+major_news_minutes_after = 60
+close_before_major_news_minutes = 5
 
 # Kill switch: if this file exists, no new trades and the engine closes everything
 kill_switch_file = "state/KILL"

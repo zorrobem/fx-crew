@@ -5,6 +5,26 @@ from .malaysian_snr import MalaysianSnR
 from .session_liquidity import SessionLiquidity
 
 
+def _variant(strategy, suffix):
+    strategy.name += suffix
+    return strategy
+
+
+def rr_variants():
+    """Same rules, different profit target (R multiple). Compare them on the FIRST 70% of
+    the data only; the last 30% then confirms or rejects the choice (never tune on it)."""
+    return [
+        _variant(SessionLiquidity("15min", rr=1.5), "_1.5R"),
+        _variant(SessionLiquidity("15min", rr=3.0), "_3R"),
+        _variant(MalaysianSnR(rr=1.5), "_1.5R"),
+        _variant(MalaysianSnR(rr=3.0), "_3R"),
+        _variant(TrendPullback(rr=1.5), "_1.5R"),
+        _variant(TrendPullback(rr=3.0), "_3R"),
+        _variant(AsianBreakout(rr=2.0), "_2R"),
+        _variant(AsianBreakout(rr=3.0), "_3R"),
+    ]
+
+
 def all_strategies():
     return [
         SessionLiquidity("15min"),
@@ -15,7 +35,7 @@ def all_strategies():
         MalaysianSnR(trend_filter=False),
         AsianBreakout(),
         TrendPullback(),
-    ]
+    ] + rr_variants()
 
 
 def by_name():

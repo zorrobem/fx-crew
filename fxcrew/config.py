@@ -29,6 +29,9 @@ class RiskConfig:
     news_blackout_minutes_before: int
     news_blackout_minutes_after: int
     kill_switch_file: str
+    major_news_minutes_before: int = 30
+    major_news_minutes_after: int = 60
+    close_before_major_news_minutes: int = 5
 
     @property
     def kill_switch_path(self) -> Path:
