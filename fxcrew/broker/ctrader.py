@@ -237,7 +237,8 @@ class CTraderBroker(Broker):
 
     def __init__(self, creds: Credentials | None = None, url: str = P.DEMO_URL, watch_only: bool = False,
                  cfg: RiskConfig | None = None, instruments: dict[str, Instrument] | None = None,
-                 symbols: tuple[str, ...] | None = None, history_days: int = 15, subscribe: bool = True):
+                 symbols: tuple[str, ...] | None = None, history_days: int = 15, subscribe: bool = True,
+                 sizing_balance: float | None = None, sizing_state: Path | None = None):
         if url != P.DEMO_URL and not url.startswith(("ws://localhost", "ws://127.0.0.1")):
             raise CTraderError("demo endpoint only - live trading is not enabled in fx-crew")
         self.creds = creds or Credentials.load()
@@ -262,7 +263,29 @@ class CTraderBroker(Broker):
         self._bars: dict[str, pd.DataFrame] = {}
         self._bars_minute: dict[str, datetime] = {}
         self._lock = threading.RLock()
+        # Size trades as if the account held `sizing_balance` (e.g. the owner's real $2,000)
+        # plus the bot's own P&L since the start; the rest of the demo balance is ignored.
+        self.sizing_balance = sizing_balance
+        self.sizing_state = sizing_state
+        self.offset = 0.0
         self.connect()
+        if sizing_balance is not None:
+            self._load_offset()
+
+    def _load_offset(self) -> None:
+        st = {}
+        if self.sizing_state and self.sizing_state.exists():
+            st = json.loads(self.sizing_state.read_text())
+        key = str(self.acct)
+        if key not in st or st[key].get("sizing_balance") != self.sizing_balance:
+            st[key] = {"sizing_balance": self.sizing_balance, "offset": round(self.balance - self.sizing_balance, 2),
+                       "since": utcnow().isoformat(timespec="seconds")}
+            if self.sizing_state:
+                self.sizing_state.parent.mkdir(parents=True, exist_ok=True)
+                self.sizing_state.write_text(json.dumps(st, indent=1))
+        self.offset = float(st[key]["offset"])
+        log.info("sizing trades as a %.2f account (demo balance %.2f, ignoring %.2f)",
+                 self.sizing_balance, self.balance, self.offset)
 
     # ---------------- connection / setup
     @property
@@ -501,7 +524,8 @@ class CTraderBroker(Broker):
         return eq
 
     def equity(self) -> float:
-        return self.equity_estimate()
+        """Equity used for risk sizing and daily limits (see sizing_balance)."""
+        return self.equity_estimate() - self.offset
 
     def positions(self) -> list[Position]:
         with self._lock:

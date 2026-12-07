@@ -16,6 +16,7 @@ from datetime import datetime, timedelta
 from .config import ROOT, load_risk
 
 log = logging.getLogger("fxcrew.live")
+SIZING_STATE = ROOT / "state" / "ctrader_sizing.json"
 
 
 def setup_logging() -> None:
@@ -26,11 +27,14 @@ def setup_logging() -> None:
 
 def check() -> None:
     from .broker.ctrader import CTraderBroker
-    b = CTraderBroker(watch_only=True)
+    cfg = load_risk()
+    b = CTraderBroker(watch_only=True, sizing_balance=cfg.starting_balance, sizing_state=SIZING_STATE)
     try:
         time.sleep(3)  # let spot prices arrive
         print(f"Connected: demo account {b.account_login} (id {b.acct}), balance {b.balance:,.2f} "
-              f"{b.cfg.account_currency}, equity {b.equity():,.2f}")
+              f"{b.cfg.account_currency}")
+        print(f"Trades are sized as a {b.sizing_balance:,.2f} account: sizing equity {b.equity():,.2f} "
+              f"(1% = {b.equity() * b.cfg.risk_per_trade_pct / 100:,.2f})")
         print("\nSymbols:")
         for name in b.symbols:
             s = b.specs.get(name)
@@ -93,7 +97,7 @@ def run(strategy_names: list[str], watch_only: bool, minutes: int | None = None)
     if unknown:
         raise SystemExit(f"unknown strategies: {', '.join(unknown)} (choose from {', '.join(reg)})")
     strategies = [reg[n] for n in strategy_names]
-    broker = CTraderBroker(watch_only=watch_only)
+    broker = CTraderBroker(watch_only=watch_only, sizing_balance=cfg.starting_balance, sizing_state=SIZING_STATE)
     blackouts = news.Blackouts()
     engine = Engine(broker, strategies, cfg=cfg, news=blackouts)
     restore_today(engine)

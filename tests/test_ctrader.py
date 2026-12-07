@@ -223,3 +223,23 @@ def test_restart_keeps_todays_losses(fake, tmp_path):
     eng.tick()
     assert "stopped for the day" in (tmp_path / "journal" / "decisions.csv").read_text()
     b.close()
+
+
+def test_sizes_as_2000_when_demo_holds_3000(tmp_path):
+    f = FakeCTrader()
+    f.balance_cents = 300_000
+    state = tmp_path / "sizing.json"
+    try:
+        b = CTraderBroker(creds(), url=f.url, history_days=1, sizing_balance=2000.0, sizing_state=state)
+        assert b.balance == 3000.0 and b.equity() == pytest.approx(2000.0)
+        assert wait_until(lambda: "EURUSD" in b.ask)
+        # risk ceiling uses the $2,000: 0.5 lot with a 60-pip stop = $300 + costs > 1.5% of 2000
+        with pytest.raises(CTraderError, match="ceiling"):
+            b.place("EURUSD", 1, 0.5, 1.09400, 1.11200, "t", 20)
+        b.close()
+        f.balance_cents = 290_000                     # bot lost $100 since the start
+        b2 = CTraderBroker(creds(), url=f.url, history_days=1, sizing_balance=2000.0, sizing_state=state)
+        assert b2.equity() == pytest.approx(1900.0)   # offset kept across restarts
+        b2.close()
+    finally:
+        f.stop()
