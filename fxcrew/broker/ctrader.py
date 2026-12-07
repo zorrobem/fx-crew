@@ -90,8 +90,11 @@ class Credentials:
         missing = [k for k in KEYS if not vals.get(k)]
         if missing:
             raise CTraderError(f"missing {', '.join(missing)} (set them in {path} or the environment)")
+        digits = "".join(ch for ch in vals["CTRADER_ACCOUNT_ID"] if ch.isdigit())
+        if not digits:
+            raise CTraderError("CTRADER_ACCOUNT_ID must be the demo account number (digits only)")
         return cls(vals["CTRADER_CLIENT_ID"], vals["CTRADER_CLIENT_SECRET"], vals["CTRADER_ACCESS_TOKEN"],
-                   vals["CTRADER_REFRESH_TOKEN"], int(vals["CTRADER_ACCOUNT_ID"]), path if path.exists() else None)
+                   vals["CTRADER_REFRESH_TOKEN"], int(digits), path if path.exists() else None)
 
     def save_tokens(self, access: str, refresh: str) -> None:
         self.access_token, self.refresh_token = access, refresh
