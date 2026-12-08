@@ -3,6 +3,7 @@ from .classics import AsianBreakout, TrendPullback
 from .consolidation_atr import ConsolidationATR
 from .malaysian_snr import MalaysianSnR
 from .session_liquidity import SessionLiquidity
+from .supply_demand import SupplyDemand
 
 
 def _variant(strategy, suffix):
@@ -35,7 +36,11 @@ def all_strategies():
         MalaysianSnR(trend_filter=False),
         AsianBreakout(),
         TrendPullback(),
-    ] + rr_variants()
+    ] + rr_variants() + [
+        SupplyDemand("reversal"),
+        SupplyDemand("breakout"),
+        SupplyDemand("both"),
+    ]
 
 
 def by_name():
