@@ -1,6 +1,7 @@
 """All strategies available for backtesting, by name."""
 from .classics import AsianBreakout, TrendPullback
 from .consolidation_atr import ConsolidationATR
+from .gold_clock import GoldClock
 from .gold_ibs import GoldIBS
 from .malaysian_snr import MalaysianSnR
 from .session_liquidity import SessionLiquidity
@@ -42,6 +43,8 @@ def all_strategies():
         SupplyDemand("breakout"),
         SupplyDemand("both"),
         GoldIBS(),
+        GoldClock("asia"),
+        GoldClock("london"),
     ]
 
 
