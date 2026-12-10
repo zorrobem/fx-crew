@@ -85,6 +85,41 @@ def restore_today(engine) -> int:
     return len(rows)
 
 
+def build_safety(engine) -> None:
+    """Rebuild the safety switch's paper record: every past signal of each running strategy, on the price
+    history on disk (data/m1, if downloaded on this machine) plus the broker's recent bars."""
+    import pandas as pd
+
+    from . import backtest as bt
+    from .data import load_m1
+    from .safety import SafetySwitch
+
+    sw = engine.safety or SafetySwitch()
+    sw.clear()
+    for strat in engine.strategies:
+        for sym in strat.symbols:
+            parts = []
+            try:
+                parts.append(load_m1(sym))
+            except FileNotFoundError:
+                pass
+            recent = engine.broker.m1_bars(sym, engine.lookback)
+            if len(recent):
+                parts.append(recent)
+            if not parts:
+                continue
+            m1 = pd.concat(parts)
+            m1 = m1[~m1.index.duplicated(keep="last")].sort_index()
+            res = bt.run([strat], {sym: m1}, cfg=engine.cfg)
+            for t, r in res.paper:
+                sw.record(strat.name, sym, t, r)
+            last = sw.recent(strat.name, sym, engine.broker.now())
+            log.info("safety switch %s %s: %d paper results, last %d sum %+.1fR -> %s", strat.name, sym,
+                     len(res.paper), len(last), sum(last),
+                     "on" if sw.allows(strat.name, sym, engine.broker.now()) else "PAUSED")
+    engine.safety = sw
+
+
 def run(strategy_names: list[str], watch_only: bool, minutes: int | None = None) -> None:
     from . import news
     from .broker.ctrader import CTraderBroker
@@ -121,6 +156,10 @@ def run(strategy_names: list[str], watch_only: bool, minutes: int | None = None)
                 except Exception as e:
                     log.warning("calendar refresh failed (%s); using cached copy", e)
                 engine.rm.news_blackouts = news.Blackouts()
+                try:
+                    build_safety(engine)
+                except Exception:
+                    log.exception("safety switch rebuild failed; keeping the previous record")
                 last_news = day
             t0 = time.monotonic()
             broker.sync()

@@ -84,11 +84,11 @@ def cmd_backtest(a):
     first = min(df.index[0] for df in data.values()).date()
     last = max(df.index[-1] for df in data.values()).date()
     for name in chosen:
-        res = bt.run([strategies[name]], data)
+        res = bt.run([strategies[name]], data, safety_window=a.safety_switch)
         m = bt.metrics(res)
         ins, oos = bt.split_metrics(res)
         rows.append({"strategy": name, **m, "avg_R_first70%": ins.get("avg_R"), "avg_R_last30%": oos.get("avg_R"),
-                     "days_stopped": res.lock_days})
+                     "days_stopped": res.lock_days, **bt.paper_metrics(res)})
         by_sym = {}
         for sym in data:
             ts = [t for t in res.trades if t.symbol == sym]
@@ -102,7 +102,9 @@ def cmd_backtest(a):
     table = pd.DataFrame(rows).set_index("strategy")
     out = [f"# Backtest report\n", f"Data: {first} to {last}, markets: {', '.join(data)}. "
            f"Each strategy runs on its own simulated ${load_risk().starting_balance:,.0f} account with the live risk rules "
-           f"(1% risk, 5 losses or 3% daily stop, max 2 positions). No news blackout (no historical calendar).\n",
+           f"(1% risk, 5 losses or 3% daily stop, max 2 positions). No news blackout (no historical calendar). "
+           f"Safety switch: {f'on (last {a.safety_switch} paper results)' if a.safety_switch else 'off'}. "
+           f"paper_* columns = every signal in R after costs, whether the account could take it or not.\n",
            "## Summary\n", table.to_markdown(), "\n"]
     for name, desc, by_sym, rej in lines:
         out.append(f"\n## {name}\n{desc}\n")
@@ -159,7 +161,10 @@ def main(argv=None):
     d.add_argument("--source", choices=["dukascopy", "ctrader"], default="dukascopy")
     d.set_defaults(f=cmd_download)
     b = sub.add_parser("backtest"); b.add_argument("--strategies", nargs="*")
-    b.add_argument("--symbols", nargs="+", default=syms); b.set_defaults(f=cmd_backtest)
+    b.add_argument("--symbols", nargs="+", default=syms)
+    b.add_argument("--safety-switch", type=int, nargs="?", const=100, default=None,
+                   help="skip a setup while its last N paper results sum <= 0 (default N=100)")
+    b.set_defaults(f=cmd_backtest)
     k = sub.add_parser("kill"); k.add_argument("reason", nargs="?", default="manual"); k.set_defaults(f=cmd_kill)
     sub.add_parser("unkill").set_defaults(f=cmd_unkill)
     sub.add_parser("status").set_defaults(f=cmd_status)

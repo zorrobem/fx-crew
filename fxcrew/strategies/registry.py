@@ -1,6 +1,7 @@
 """All strategies available for backtesting, by name."""
 from .classics import AsianBreakout, TrendPullback
 from .consolidation_atr import ConsolidationATR
+from .gold_ibs import GoldIBS
 from .malaysian_snr import MalaysianSnR
 from .session_liquidity import SessionLiquidity
 from .supply_demand import SupplyDemand
@@ -40,6 +41,7 @@ def all_strategies():
         SupplyDemand("reversal"),
         SupplyDemand("breakout"),
         SupplyDemand("both"),
+        GoldIBS(),
     ]
 
 

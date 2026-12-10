@@ -19,6 +19,7 @@ from pathlib import Path
 from .broker.base import Broker
 from .config import ROOT, RiskConfig, load_instruments, load_risk
 from .risk import OrderRequest, RiskManager
+from .safety import SafetySwitch
 from .strategies.base import Strategy
 
 JOURNAL = ROOT / "journal"
@@ -53,7 +54,8 @@ class Journal:
 
 class Engine:
     def __init__(self, broker: Broker, strategies: list[Strategy], cfg: RiskConfig | None = None,
-                 news=None, approver=None, journal: Journal | None = None, lookback_days: int = 15):
+                 news=None, approver=None, journal: Journal | None = None, lookback_days: int = 15,
+                 safety: SafetySwitch | None = None):
         self.cfg = cfg or load_risk()
         if self.cfg.mode == "live" and broker.is_demo:
             raise ValueError("risk config says live but broker is demo - refusing ambiguous setup")
@@ -65,6 +67,8 @@ class Engine:
         self.journal = journal or Journal()
         self.lookback = lookback_days
         self.seen: set = set()
+        # paper-record safety switch (fxcrew/safety.py); filled by whoever runs the engine (see live.py)
+        self.safety = safety
         self.halted = False
 
     def tick(self) -> None:
@@ -111,6 +115,15 @@ class Engine:
                     if key in self.seen or not (now - timedelta(minutes=2) < sig.time <= now):
                         continue
                     self.seen.add(key)
+                    if sig.exit_at is not None and sig.exit_at > day_end:
+                        self.journal.decision(now, sig.strategy, sig.symbol, sig.side, False,
+                                              "holds overnight - backtest only, not allowed live", note=sig.note)
+                        continue
+                    if self.safety and not self.safety.allows(sig.strategy, sig.symbol, now):
+                        self.journal.decision(now, sig.strategy, sig.symbol, sig.side, False,
+                                              "safety switch: this setup's recent paper results are negative",
+                                              note=sig.note)
+                        continue
                     self._try(sig, now)
 
     def _try(self, sig, now):

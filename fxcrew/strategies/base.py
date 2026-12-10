@@ -8,7 +8,7 @@ Rules every strategy follows (no look-ahead):
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import numpy as np
 import pandas as pd
@@ -26,6 +26,11 @@ class Signal:
     target: float
     strategy: str
     note: str = ""
+    # Planned exit time. None = close before the trading-day rollover (intraday, the default).
+    # A later time means the trade holds overnight: backtest only; the live engine refuses it.
+    exit_at: datetime | None = None
+    # How long after `time` the fill may come (a daily strategy may have to wait for the market to reopen).
+    fill_within: timedelta = timedelta(minutes=30)
 
 
 class Strategy:
@@ -35,6 +40,11 @@ class Strategy:
 
     def signals(self, symbol: str, m1: pd.DataFrame) -> list[Signal]:
         raise NotImplementedError
+
+    def exit_times(self, symbol: str, m1: pd.DataFrame) -> list[datetime]:
+        """Times (bar closes) at which the strategy wants any open trade on `symbol` closed early.
+        Must use closed bars only, like signals(). Default: none."""
+        return []
 
 
 # ---------- indicators ----------

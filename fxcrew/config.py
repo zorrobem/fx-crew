@@ -50,6 +50,9 @@ class Instrument:
     lot_step: float
     dukascopy: str
     price_divisor: int
+    # overnight financing ("swap"), % of the position's value charged per night held (triple on Wednesday)
+    swap_long_pct_per_night: float = 0.0
+    swap_short_pct_per_night: float = 0.0
 
 
 def load_risk(path: Path | None = None) -> RiskConfig:

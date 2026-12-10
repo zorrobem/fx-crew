@@ -8,6 +8,8 @@
 # spread        : typical spread in PRICE units, added on entry (backtest uses BID data)
 # commission_per_lot_rt : round-trip commission in USD per 1.0 lot
 # min_lot / lot_step    : volume limits
+# swap_*_pct_per_night  : overnight financing, % of position value per night (triple Wednesday).
+#                         Only matters for strategies that hold overnight (backtest only for now).
 
 [EURUSD]
 contract_size = 100000
@@ -42,6 +44,19 @@ lot_step = 0.01
 dukascopy = "GBPJPY"
 price_divisor = 1000
 
+# USDJPY: research data only (Tokyo fixing / "gotobi" test). Not in risk.toml allowed_symbols,
+# so the RiskManager rejects any order on it unless the owner adds it.
+[USDJPY]
+contract_size = 100000
+pip = 0.01
+quote = "JPY"
+spread = 0.003
+commission_per_lot_rt = 7.0
+min_lot = 0.01
+lot_step = 0.01
+dukascopy = "USDJPY"
+price_divisor = 1000
+
 [XAUUSD]
 contract_size = 100
 pip = 0.1
@@ -52,6 +67,8 @@ min_lot = 0.01
 lot_step = 0.01
 dukascopy = "XAUUSD"
 price_divisor = 1000
+swap_long_pct_per_night = 0.015   # approx, conservative - VERIFY in cTrader symbol info
+swap_short_pct_per_night = 0.005
 
 [XTIUSD]
 # WTI crude oil CFD
