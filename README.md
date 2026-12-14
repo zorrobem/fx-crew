@@ -76,7 +76,8 @@ Orders are market orders with stop-loss and take-profit attached at the broker.
    ```bash
    python -m fxcrew ctrader-check                                  # connect and look, no trading
    python -m fxcrew download --source ctrader --years 0.5          # price history from the broker
-   python -m fxcrew run --strategies NAME --watch-only             # decisions only, no orders
+   python -m fxcrew run --strategies NAME --watch-only             # forward test: no orders, simulated trades (journal/watch/)
+   python -m fxcrew forward                                        # forward-test report
    python -m fxcrew run --strategies NAME                          # demo trading
    ```
    Logs: `journal/live.log`, `journal/decisions.csv`, `journal/trades.csv`. A restart keeps

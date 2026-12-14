@@ -172,6 +172,8 @@ def main(argv=None):
     r = sub.add_parser("run"); r.add_argument("--strategies", nargs="+", required=True)
     r.add_argument("--watch-only", action="store_true"); r.add_argument("--minutes", type=int)
     r.set_defaults(f=cmd_run)
+    fw = sub.add_parser("forward", help="forward-test report from the watch-only journal")
+    fw.set_defaults(f=lambda a: __import__("fxcrew.forward", fromlist=["main"]).main())
     n = sub.add_parser("news"); n.add_argument("--hours", type=int, default=48); n.set_defaults(f=cmd_news)
     a = p.parse_args(argv)
     a.f(a)

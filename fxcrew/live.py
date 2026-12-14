@@ -1,7 +1,8 @@
 """Run the engine against the cTrader demo account, one tick per minute.
 
   python -m fxcrew ctrader-check                       # connect, show account + symbols, no trading
-  python -m fxcrew run --strategies NAME [...] --watch-only   # decisions only, no orders
+  python -m fxcrew run --strategies NAME [...] --watch-only   # forward test: no orders, simulated trades
+  python -m fxcrew forward                                     # forward-test report from journal/watch/
   python -m fxcrew run --strategies NAME [...]                # demo trading
 
 Strategies must be named explicitly: only ones that passed the backtest bar
@@ -17,6 +18,17 @@ from .config import ROOT, load_risk
 
 log = logging.getLogger("fxcrew.live")
 SIZING_STATE = ROOT / "state" / "ctrader_sizing.json"
+WATCH_JOURNAL = ROOT / "journal" / "watch"
+
+
+def watch_pnl() -> float:
+    """Total result of the watch-only forward test so far (its simulated account starts at the sizing balance)."""
+    import csv
+    path = WATCH_JOURNAL / "trades.csv"
+    if not path.exists():
+        return 0.0
+    with path.open() as f:
+        return sum(float(r["pnl_usd"]) for r in csv.DictReader(f) if r.get("pnl_usd"))
 
 
 def setup_logging() -> None:
@@ -133,8 +145,15 @@ def run(strategy_names: list[str], watch_only: bool, minutes: int | None = None)
         raise SystemExit(f"unknown strategies: {', '.join(unknown)} (choose from {', '.join(reg)})")
     strategies = [reg[n] for n in strategy_names]
     broker = CTraderBroker(watch_only=watch_only, sizing_balance=cfg.starting_balance, sizing_state=SIZING_STATE)
+    journal = None
+    if watch_only:
+        # forward test: no orders; approved signals become simulated trades on live prices (journal/watch/)
+        from .broker.shadow import ShadowBroker
+        from .engine import Journal
+        journal = Journal(WATCH_JOURNAL)
+        broker = ShadowBroker(broker, cfg.starting_balance + watch_pnl(), ROOT / "state" / "shadow_positions.json")
     blackouts = news.Blackouts()
-    engine = Engine(broker, strategies, cfg=cfg, news=blackouts)
+    engine = Engine(broker, strategies, cfg=cfg, news=blackouts, journal=journal)
     restore_today(engine)
     log.info("running %s on demo account %s (%s)", ", ".join(strategy_names), broker.account_login,
              "WATCH ONLY - no orders" if watch_only else "demo trading")

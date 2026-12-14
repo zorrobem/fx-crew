@@ -106,6 +106,8 @@ class PaperBroker(Broker):
             if p.side < 0:
                 px += self.inst[p.symbol].spread
             out.append(self._close(p, px, reason))
+        # returned here, so poll_closed() must not report them a second time
+        self._closed = [c for c in self._closed if c not in out]
         return out
 
     def close_symbol(self, symbol, reason):
