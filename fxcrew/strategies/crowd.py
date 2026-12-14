@@ -182,15 +182,20 @@ class ElliottWave3(Strategy):
     name = "elliott_wave3_1h"
     description = "Wave-2 pullback (50-78.6% Fibonacci) after a 1-daily-ATR wave 1; target 161.8% extension"
 
+    def __init__(self, tf: str = "1h", wave1_datr: float = 1.0):
+        self.tf, self.wave1_datr = tf, wave1_datr
+        if (tf, wave1_datr) != ("1h", 1.0):
+            self.name = f"elliott_wave3_{tf}_{wave1_datr:g}"
+
     def signals(self, symbol, m1):
-        h1 = bars(m1, "1h")
+        h1 = bars(m1, self.tf)
         if len(h1) < 300:
             return []
         h, l, c = (h1[k].to_numpy() for k in ("high", "low", "close"))
         a = atr(h1, 14).to_numpy()
         d = bars(m1, "1D")
         d = d[d.index.dayofweek < 5]
-        ct = h1.index + H
+        ct = h1.index + pd.Timedelta(self.tf)
         datr = completed(atr(d, 14), "1D", ct).to_numpy()
         ok = _session_ok(ct)
         out, used = [], set()
@@ -212,7 +217,7 @@ class ElliottWave3(Strategy):
                 (_, _, p0), (_, _, p1), (_, k2, p2) = seq[-3], seq[-2], seq[-1]
                 s = -k2                                 # wave-2 low -> buy, wave-2 high -> sell
                 w1 = (p1 - p0) * s
-                if not (ok[k] and np.isfinite(datr[k]) and w1 >= datr[k]) or ct[k].date() in used:
+                if not (ok[k] and np.isfinite(datr[k]) and w1 >= self.wave1_datr * datr[k]) or ct[k].date() in used:
                     continue
                 retr = (p1 - p2) * s / w1
                 if not (0.5 <= retr <= 0.786) or (c[k] - p2) * s <= 0:

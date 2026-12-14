@@ -92,12 +92,17 @@ def _quote_to_usd_fn(data: dict[str, pd.DataFrame], inst: dict[str, Instrument])
     return f
 
 
-def _simulate_exit(arr: Arrays, k: int, trade: Trade, spread: float, deadline) -> None:
-    """Walk forward from fill bar index k until stop, target or deadline."""
+def _simulate_exit(arr: Arrays, k: int, trade: Trade, spread: float, deadline, breakeven_r: float | None = None) -> None:
+    """Walk forward from fill bar index k until stop, target or deadline.
+    breakeven_r: once price has gone this many R in favour (bar high/low), the stop moves to the entry
+    price from the NEXT bar on (research option; the live engine does not do this yet)."""
     end = np.searchsorted(arr.index, np.datetime64(deadline), side="left")
     end = max(end, k + 1)
     s = trade.side
+    trigger = trade.entry + s * breakeven_r * abs(trade.entry - trade.stop) if breakeven_r else None
     for j in range(k, min(end, len(arr.index))):
+        if trigger is not None and j > k and (s > 0 and arr.h[j - 1] >= trigger or s < 0 and arr.l[j - 1] + spread <= trigger):
+            trade.stop, trigger = trade.entry, None
         if s > 0:  # long: exits at bid
             if j > k and arr.o[j] <= trade.stop:
                 return _close(trade, arr.index[j], arr.o[j], "stop (gap)")
@@ -146,6 +151,7 @@ def run(
     cfg: RiskConfig | None = None,
     instruments: dict[str, Instrument] | None = None,
     safety_window: int | None = None,
+    breakeven_r: float | None = None,
 ) -> Result:
     cfg = replace(cfg or load_risk(), mode="backtest", kill_switch_file="state/__never__")
     inst = instruments or load_instruments()
@@ -199,7 +205,7 @@ def run(
             continue
         t_fill = pd.Timestamp(arr.index[k]).to_pydatetime()
         pt = Trade(sig.strategy, sig.symbol, sig.side, sig.time, t_fill, fill, sig.stop, sig.target, 1.0, 0.0)
-        _simulate_exit(arr, k, pt, i.spread, deadline(sig, t_fill))
+        _simulate_exit(arr, k, pt, i.spread, deadline(sig, t_fill), breakeven_r)
         cost = i.commission_per_lot_rt / (i.contract_size * q2u(sig.symbol, t_fill)) + _swap_per_unit(
             i, sig.side, fill, nights_held(t_fill, pt.exit_time, cfg.day_rollover_utc_hour))
         r = (sig.side * (pt.exit - fill) - cost) / risk
@@ -252,7 +258,7 @@ def run(
             continue
         tr = Trade(sig.strategy, sig.symbol, sig.side, sig.time, t_fill, fill, sig.stop, sig.target,
                    d.lots, d.risk_usd, note=sig.note)
-        _simulate_exit(arr, k, tr, i.spread, deadline(sig, t_fill))
+        _simulate_exit(arr, k, tr, i.spread, deadline(sig, t_fill), breakeven_r)
         open_trades.append(tr)
 
     settle(datetime.max)
