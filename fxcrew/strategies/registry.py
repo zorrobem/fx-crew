@@ -1,6 +1,7 @@
 """All strategies available for backtesting, by name."""
 from .classics import AsianBreakout, TrendPullback
 from .consolidation_atr import ConsolidationATR
+from .crowd import crowd_strategies
 from .gold_clock import GoldClock
 from .gold_ibs import GoldIBS
 from .malaysian_snr import MalaysianSnR
@@ -45,7 +46,7 @@ def all_strategies():
         GoldIBS(),
         GoldClock("asia"),
         GoldClock("london"),
-    ]
+    ] + crowd_strategies()
 
 
 def by_name():
