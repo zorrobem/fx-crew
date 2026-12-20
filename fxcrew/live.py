@@ -191,9 +191,10 @@ def run(strategy_names: list[str], watch_only: bool, minutes: int | None = None)
                 log.info("first check done in %.1fs - next status line in about an hour", took)
             if len(tick_times) >= 60:
                 pos = broker.positions()
-                log.info("alive: last hour %d checks, avg %.1fs, max %.1fs; sizing equity %.2f; open positions %d%s",
+                feed = getattr(broker, "feed_status", None)
+                log.info("alive: last hour %d checks, avg %.1fs, max %.1fs; sizing equity %.2f; open positions %d%s%s",
                          len(tick_times), sum(tick_times) / len(tick_times), max(tick_times), broker.equity(),
-                         len(pos), f"; stopped for the day: {engine.rm.day.locked_reason}"
+                         len(pos), f"; {feed()}" if feed else "", f"; stopped for the day: {engine.rm.day.locked_reason}"
                          if engine.rm.day.locked_reason else "")
                 tick_times.clear()
             failures = 0

@@ -57,6 +57,27 @@ class WatchOnly(RuntimeError):
     pass
 
 
+# Price-feed watchdog: if no prices arrive for this long while markets are open, the connection is
+# treated as frozen and rebuilt. After a reconnect that brings no prices (e.g. a holiday), the wait
+# doubles each time, up to an hour, so a quiet market does not cause a reconnect every few minutes.
+FEED_QUIET_LIMIT = 300.0
+FEED_QUIET_MAX = 3600.0
+BARS_STALE_MINUTES = 10   # spot prices are moving but the newest 1-minute bar is older than this
+BARS_RECONNECT_GAP = 900  # at most one reconnect per 15 minutes for stale bars
+
+
+def market_open(t: datetime) -> bool:
+    """Rough FX/metals/oil hours in UTC, erring towards 'closed' so the watchdog never reconnects
+    for a market that is simply shut: weekend Fri 20:55 - Sun 23:10, the daily roll 20:55 - 23:10,
+    and Christmas Day / New Year's Day."""
+    if (t.month, t.day) in ((12, 25), (1, 1)):
+        return False
+    hm = t.hour * 60 + t.minute
+    if t.weekday() == 5 or (t.weekday() == 4 and hm >= 20 * 60 + 55) or (t.weekday() == 6 and hm < 23 * 60 + 10):
+        return False
+    return not (20 * 60 + 55 <= hm < 23 * 60 + 10)
+
+
 def utcnow() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
@@ -194,8 +215,15 @@ class CTraderClient:
             raise CTraderError("not connected")
         mid = f"fx{next(self._ids)}"
         w = self.waiter(lambda m: m.get("clientMsgId") == mid)
-        self.send(P.msg(payload_type, payload, mid))
-        m = self.wait(w, timeout)
+        try:
+            self.send(P.msg(payload_type, payload, mid))
+            m = self.wait(w, timeout)
+        except Exception as e:
+            # A connection that stops answering is dead even if the socket never reported it closed
+            # (a "half-open" connection). Close it so the next engine tick reconnects.
+            log.warning("cTrader did not answer (%s) - dropping the connection", e or type(e).__name__)
+            self.close()
+            raise CTraderError(f"no answer from cTrader: {e or type(e).__name__}") from e
         if m.get("payloadType") in P.ERROR_TYPES:
             pl = m.get("payload", {})
             raise CTraderError(f"{pl.get('errorCode', 'error')}: {pl.get('description', '')}".strip())
@@ -263,6 +291,11 @@ class CTraderBroker(Broker):
         self._bars: dict[str, pd.DataFrame] = {}
         self._bars_minute: dict[str, datetime] = {}
         self._lock = threading.RLock()
+        self._mono = time.monotonic            # clock for the watchdog (replaced in tests)
+        self._last_spot = self._mono()         # newest price of any symbol
+        self._spot_at: dict[str, float] = {}   # newest price per symbol
+        self._quiet_reconnects = 0
+        self._feed_reconnect_at = float("-inf")
         # Size trades as if the account held `sizing_balance` (e.g. the owner's real $2,000)
         # plus the bot's own P&L since the start; the rest of the demo balance is ignored.
         self.sizing_balance = sizing_balance
@@ -295,6 +328,9 @@ class CTraderBroker(Broker):
     def connect(self) -> None:
         if self.client:
             self.client.close()
+        self._last_spot = self._mono()
+        self._spot_at.clear()
+        self._bars_minute.clear()      # fetch bars afresh on the new connection
         c = self.client = CTraderClient(self.url)
         c.handlers.append(self._on_event)
         c.request(P.APPLICATION_AUTH_REQ, {"clientId": self.creds.client_id, "clientSecret": self.creds.client_secret})
@@ -404,6 +440,40 @@ class CTraderBroker(Broker):
         if self.client is None or self.client.closed.is_set():
             log.warning("reconnecting to cTrader")
             self.connect()
+            return
+        problem = self.feed_problem()
+        if problem:
+            self._quiet_reconnects += 1
+            self._feed_reconnect_at = self._mono()
+            log.warning("price feed looks frozen (%s) - reconnecting to cTrader", problem)
+            self.connect()
+
+    def _quiet_limit(self) -> float:
+        return min(FEED_QUIET_MAX, FEED_QUIET_LIMIT * 2 ** self._quiet_reconnects)
+
+    def feed_problem(self) -> str | None:
+        """Why the price feed looks frozen, or None if it looks healthy (or markets are closed)."""
+        if not self.subscribe or not market_open(self.now()):
+            return None
+        mono = self._mono()
+        quiet = mono - self._last_spot
+        if quiet > self._quiet_limit():
+            return f"no prices for {quiet / 60:.0f} min"
+        if mono - self._feed_reconnect_at < BARS_RECONNECT_GAP:
+            return None
+        now = self.now()
+        for name, at in list(self._spot_at.items()):
+            df = self._bars.get(name)
+            if mono - at > 120 or df is None or not len(df):
+                continue
+            last = df.index[-1].to_pydatetime() if hasattr(df.index[-1], "to_pydatetime") else df.index[-1]
+            if now - last > timedelta(minutes=BARS_STALE_MINUTES):
+                return f"{name} prices are moving but its newest 1-minute bar is {last:%H:%M} UTC"
+        return None
+
+    def feed_status(self) -> str:
+        """Short health note for the hourly log line."""
+        return f"last price {self._mono() - self._last_spot:.0f}s ago"
 
     def sync(self) -> None:
         """Call once per engine tick: reconnect if needed and refresh the balance."""
@@ -416,6 +486,8 @@ class CTraderBroker(Broker):
         if t == P.SPOT_EVENT:
             name = self.by_id.get(int(pl.get("symbolId", -1)))
             if name:
+                self._last_spot = self._spot_at[name] = self._mono()
+                self._quiet_reconnects = 0
                 if "bid" in pl:
                     self.bid[name] = P.to_price(pl["bid"])
                 if "ask" in pl:

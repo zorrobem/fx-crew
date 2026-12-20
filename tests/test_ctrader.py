@@ -243,3 +243,103 @@ def test_sizes_as_2000_when_demo_holds_3000(tmp_path):
         b2.close()
     finally:
         f.stop()
+
+
+# ---------------------------------------------------------------- price-feed watchdog
+from datetime import datetime
+
+from fxcrew.broker import ctrader as C
+
+
+def auths(fake):
+    return sum(1 for m in fake.received if m["payloadType"] == P.APPLICATION_AUTH_REQ)
+
+
+class Clock:
+    def __init__(self):
+        self.t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+
+def watched(fake, when):
+    b = broker(fake)
+    clock = Clock()
+    b._mono = clock
+    b._last_spot = clock.t
+    b._spot_at = {}
+    b.now = lambda: when
+    return b, clock
+
+
+MONDAY = datetime(2026, 12, 21, 10, 0)
+SATURDAY = datetime(2026, 12, 19, 10, 0)
+
+
+def test_market_hours():
+    assert C.market_open(MONDAY)
+    assert not C.market_open(SATURDAY)
+    assert not C.market_open(datetime(2026, 12, 18, 21, 0))    # Friday after the close
+    assert not C.market_open(datetime(2026, 12, 20, 22, 30))   # Sunday before the open settles
+    assert C.market_open(datetime(2026, 12, 20, 23, 30))
+    assert not C.market_open(datetime(2026, 12, 22, 21, 30))   # daily roll
+    assert not C.market_open(datetime(2026, 12, 25, 10, 0))    # Christmas Day
+
+
+def test_frozen_feed_reconnects_when_market_open(fake):
+    b, clock = watched(fake, MONDAY)
+    b.sync()
+    assert auths(fake) == 1                   # prices are fresh: nothing to do
+    clock.t += C.FEED_QUIET_LIMIT + 1
+    assert "no prices" in b.feed_problem()
+    b.sync()
+    assert auths(fake) == 2                   # rebuilt the connection
+    assert b._quiet_reconnects == 1 or wait_until(lambda: b._quiet_reconnects == 0)
+    b.close()
+
+
+def test_no_reconnect_while_market_closed(fake):
+    b, clock = watched(fake, SATURDAY)
+    clock.t += 10 * C.FEED_QUIET_MAX
+    assert b.feed_problem() is None
+    b.sync()
+    assert auths(fake) == 1
+    b.close()
+
+
+def test_quiet_market_backs_off():
+    b = CTraderBroker.__new__(CTraderBroker)
+    b._quiet_reconnects = 0
+    assert b._quiet_limit() == C.FEED_QUIET_LIMIT
+    b._quiet_reconnects = 2
+    assert b._quiet_limit() == 4 * C.FEED_QUIET_LIMIT
+    b._quiet_reconnects = 10
+    assert b._quiet_limit() == C.FEED_QUIET_MAX
+
+
+def test_stale_bars_with_moving_prices_is_a_problem(fake):
+    b, clock = watched(fake, MONDAY)
+    import pandas as pd
+    idx = pd.date_range(MONDAY - timedelta(minutes=40), periods=10, freq="1min")
+    b._bars["EURUSD"] = pd.DataFrame({"open": 1.1, "high": 1.1, "low": 1.1, "close": 1.1, "volume": 1}, index=idx)
+    b._spot_at["EURUSD"] = clock.t
+    assert "EURUSD" in b.feed_problem()
+    b._feed_reconnect_at = clock.t - 60         # just reconnected for this: give it 15 minutes
+    assert b.feed_problem() is None
+    b._feed_reconnect_at = float("-inf")
+    b._spot_at["EURUSD"] = clock.t - 600       # this symbol is not quoting: no verdict from its bars
+    assert b.feed_problem() is None
+    b.close()
+
+
+def test_unanswered_request_drops_connection_then_reconnects(fake):
+    b = broker(fake)
+    fake.silent.add(P.TRADER_REQ)
+    with pytest.raises(CTraderError, match="no answer"):
+        b.client.request(P.TRADER_REQ, {"ctidTraderAccountId": b.acct}, timeout=0.3)
+    assert b.client.closed.is_set()
+    fake.silent.clear()
+    b.sync()
+    assert auths(fake) == 2 and not b.client.closed.is_set()
+    b.close()

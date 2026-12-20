@@ -35,6 +35,7 @@ class FakeCTrader:
         self.received: list[dict] = []
         self.next_id = 1000
         self.conns = []
+        self.silent: set[int] = set()   # request types the fake never answers (a frozen connection)
         self.server = serve(self._handler, "127.0.0.1", 0)
         self.port = self.server.socket.getsockname()[1]
         self.url = f"ws://127.0.0.1:{self.port}"
@@ -95,7 +96,7 @@ class FakeCTrader:
                 m = json.loads(raw)
                 self.received.append(m)
                 t, pl, mid = m["payloadType"], m.get("payload", {}), m.get("clientMsgId")
-                if t == P.HEARTBEAT_EVENT:
+                if t == P.HEARTBEAT_EVENT or t in self.silent:
                     continue
                 out = self._answer(t, pl, mid)
                 for o in out or []:
